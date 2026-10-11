@@ -2,7 +2,7 @@
 
 import { ArrowRight, Swords } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 
 import { MODE_LABELS, OSU_MODES, type OsuMode } from "@/lib/osu/modes";
 
@@ -27,6 +27,7 @@ export function ComparisonLauncher({
   compact = false,
 }: ComparisonLauncherProps) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const orderedPlayers = useMemo(
     () => [...players].sort((left, right) => left.username.localeCompare(right.username, "ja")),
     [players],
@@ -53,8 +54,8 @@ export function ComparisonLauncher({
   }
 
   function openComparison() {
-    if (!ready) return;
-    router.push(`/compare/${leftOsuId}/${selectedRight}?mode=${mode}`);
+    if (!ready || pending) return;
+    startTransition(() => router.push(`/compare/${leftOsuId}/${selectedRight}?mode=${mode}`));
   }
 
   if (orderedPlayers.length < 2) {
@@ -66,7 +67,7 @@ export function ComparisonLauncher({
       {!lockLeft ? (
         <label className="grid min-w-0 gap-1.5 text-[10px] font-semibold text-[#667184]">
           プレイヤー1
-          <select value={leftOsuId} onChange={(event) => updateLeft(Number(event.target.value))} className="cp-select h-10">
+          <select aria-label="プレイヤー1" disabled={pending} value={leftOsuId} onChange={(event) => updateLeft(Number(event.target.value))} className="cp-select h-10">
             {orderedPlayers.map((player) => <option key={player.osuUserId} value={player.osuUserId}>{player.username}</option>)}
           </select>
         </label>
@@ -74,20 +75,20 @@ export function ComparisonLauncher({
       {!compact && !lockLeft ? <div className="hidden h-10 items-center text-[#9aa3af] md:flex"><Swords className="size-4" /></div> : null}
       <label className={`grid min-w-0 gap-1.5 text-[10px] font-semibold text-[#667184] ${compact ? "min-w-52 flex-1" : ""}`}>
         {lockLeft ? "比較する相手" : "プレイヤー2"}
-        <select value={selectedRight} onChange={(event) => setRightOsuId(Number(event.target.value))} className="cp-select h-10">
+        <select aria-label={lockLeft ? "比較する相手" : "プレイヤー2"} disabled={pending} value={selectedRight} onChange={(event) => setRightOsuId(Number(event.target.value))} className="cp-select h-10">
           {opponents.map((player) => <option key={player.osuUserId} value={player.osuUserId}>{player.username}</option>)}
         </select>
       </label>
       {!lockLeft ? (
         <label className="grid gap-1.5 text-[10px] font-semibold text-[#667184]">
           モード
-          <select value={mode} onChange={(event) => setMode(event.target.value as OsuMode)} className="cp-select h-10">
+          <select aria-label="モード" disabled={pending} value={mode} onChange={(event) => setMode(event.target.value as OsuMode)} className="cp-select h-10">
             {OSU_MODES.map((value) => <option key={value} value={value}>{MODE_LABELS[value]}</option>)}
           </select>
         </label>
       ) : null}
-      <button type="button" disabled={!ready} onClick={openComparison} className="cp-button-primary h-10 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45">
-        <Swords className="size-4" /> VS比較 <ArrowRight className="size-3.5" />
+      <button type="button" disabled={!ready || pending} aria-busy={pending} onClick={openComparison} className="cp-button-primary h-10 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45">
+        <Swords className="size-4" /> {pending ? "比較を読み込み中…" : "VS比較"} <ArrowRight className="size-3.5" />
       </button>
     </div>
   );
