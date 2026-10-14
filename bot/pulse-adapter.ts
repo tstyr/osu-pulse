@@ -5,6 +5,7 @@ export function pulseResultIsPrivate(action: PulseAction) {
   // Menus and secrets/personal records must not become public as a side effect
   // of changing the visibility of ordinary score/music/analysis results.
   return action.access === "operator" || ["help", "verify", "feedback", "health", "overlay", "export", "remind"].includes(action.root)
+    || action.root === "music" && ["play", "local", "upload"].includes(action.path[0])
     || action.root === "osu" && ["link", "unlink", "daily-dm"].includes(action.path[0]);
 }
 

@@ -242,30 +242,11 @@ export const legacyCommands = [
 
   new SlashCommandBuilder()
     .setName("music")
-    .setDescription("Lavalink音楽プレイヤー")
+    .setDescription("音楽の再生・音源選択・共有パネル")
     .addSubcommand((subcommand) => subcommand.setName("upload").setDescription("FLAC / WAV / MP3 / M4Aをローカル音源へ追加").addAttachmentOption((option) => option.setName("file").setDescription("最大256kbpsで保存する音源").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("library").setDescription("PC内のローカル音源一覧"))
-    .addSubcommand((subcommand) => subcommand.setName("local-play").setDescription("ローカル音源を再生").addStringOption((option) => option.setName("id").setDescription("/music library に表示されたID").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("local-delete").setDescription("自分が追加したローカル音源を削除").addStringOption((option) => option.setName("id").setDescription("/music library に表示されたID").setRequired(true)))
+    .addSubcommand((subcommand) => subcommand.setName("local").setDescription("ローカル音源を曲名の一覧から選んで再生").addStringOption((option) => option.setName("query").setDescription("曲名・アーティストで絞り込み（省略で全曲）")))
     .addSubcommand((subcommand) => subcommand.setName("play").setDescription("曲を再生・キューへ追加").addStringOption((option) => option.setName("query").setDescription("曲名またはURL").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("skip").setDescription("現在の曲をスキップ"))
-    .addSubcommand((subcommand) => subcommand.setName("pause").setDescription("一時停止"))
-    .addSubcommand((subcommand) => subcommand.setName("resume").setDescription("再開"))
-    .addSubcommand((subcommand) => subcommand.setName("queue").setDescription("再生キューを表示"))
-    .addSubcommand((subcommand) => subcommand.setName("loop").setDescription("ループ再生を切り替え").addStringOption((option) => option.setName("mode").setDescription("ループ範囲").setRequired(true).addChoices(
-      { name: "OFF", value: "off" },
-      { name: "現在の1曲", value: "track" },
-      { name: "キュー全体", value: "queue" },
-    )))
-    .addSubcommand((subcommand) => subcommand.setName("autoplay").setDescription("キュー終了後の関連曲自動再生を切り替え").addBooleanOption((option) => option.setName("enabled").setDescription("有効/無効").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("volume").setDescription("音量を変更").addIntegerOption((option) => option.setName("percent").setDescription("0〜150").setRequired(true).setMinValue(0).setMaxValue(150)))
-    .addSubcommand((subcommand) => subcommand.setName("favorite-add").setDescription("現在の曲をお気に入りへ保存"))
-    .addSubcommand((subcommand) => subcommand.setName("favorites").setDescription("自分のお気に入り一覧"))
-    .addSubcommand((subcommand) => subcommand.setName("favorite-play").setDescription("お気に入りを再生").addStringOption((option) => option.setName("id").setDescription("一覧に表示されたID").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("favorite-remove").setDescription("お気に入りを削除").addStringOption((option) => option.setName("id").setDescription("一覧に表示されたID").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("playlists").setDescription("Web UIで作成したサーバープレイリスト一覧"))
-    .addSubcommand((subcommand) => subcommand.setName("playlist-play").setDescription("サーバープレイリストを再生").addStringOption((option) => option.setName("id").setDescription("一覧に表示されたプレイリストID").setRequired(true)))
-    .addSubcommand((subcommand) => subcommand.setName("stop").setDescription("停止して退出")),
+    .addSubcommand((subcommand) => subcommand.setName("panel").setDescription("全員に見える音楽操作パネルを表示")),
 
   new SlashCommandBuilder()
     .setName("render")

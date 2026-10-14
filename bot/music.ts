@@ -67,6 +67,8 @@ import {
 import { isSignedR2AudioUrl } from "./r2-signed-url";
 import { musicDisplayUrl } from "./music-display";
 import { nonOverlappingTask } from "./non-overlapping-task";
+import { consumeLocalMusicSelection, createLocalMusicSelection, getLocalMusicSelection, localMusicSelectionPage } from "./music-library";
+import { sendPublicMusicPanel } from "./music-public-panel";
 
 const PANEL_UPDATE_INTERVAL_MS = 15_000;
 const MUSIC_BUTTON_PREFIX = "music-panel";
@@ -1216,6 +1218,8 @@ function buildMusicPanel(guildId: string, player: Player | null) {
       .setEmoji("🔁")
       .setStyle(player?.repeatMode === "off" ? ButtonStyle.Secondary : ButtonStyle.Success)
       .setDisabled(!player),
+    new ButtonBuilder().setCustomId(buttonId(guildId, "library")).setLabel("ローカル音源を選ぶ").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(buttonId(guildId, "queue")).setLabel("再生待ち一覧").setStyle(ButtonStyle.Secondary).setDisabled(!player),
   );
 
   return { embeds: [embed], components: [controls, repeatControl] };
@@ -1272,14 +1276,76 @@ function sharesPlayerChannel(interaction: ChatInputCommandInteraction | ButtonIn
 }
 
 export function isMusicButton(interaction: ButtonInteraction) {
-  return interaction.customId.startsWith(`${MUSIC_BUTTON_PREFIX}:`);
+  return interaction.customId.startsWith(`${MUSIC_BUTTON_PREFIX}:`) || interaction.customId.startsWith("music-local:");
 }
 
 export function isMusicSelect(interaction: StringSelectMenuInteraction) {
-  return interaction.customId.startsWith(`${MUSIC_SEARCH_PREFIX}:`);
+  return interaction.customId.startsWith(`${MUSIC_SEARCH_PREFIX}:`) || interaction.customId.startsWith("music-local:");
+}
+
+async function openLocalMusicLibrary(interaction: ChatInputCommandInteraction | ButtonInteraction, query = "") {
+  const voiceChannelId = memberVoiceChannelId(interaction);
+  if (!interaction.guildId || !voiceChannelId) {
+    await interaction.reply({ content: "先にボイスチャンネルへ参加してください。", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const filter = query.trim().normalize("NFKC").toLocaleLowerCase();
+  const tracks = (await listLocalAudioTracks()).filter((track) => `${track.title} ${track.artist} ${track.originalFilename}`.normalize("NFKC").toLocaleLowerCase().includes(filter))
+    .sort((a, b) => a.title.localeCompare(b.title, "ja"));
+  if (!tracks.length) {
+    await interaction.editReply("該当する音源がありません。`/music upload` またはWeb UIで音源を追加してください。");
+    return;
+  }
+  const session = createLocalMusicSelection({ userId: interaction.user.id, guildId: interaction.guildId, voiceChannelId, tracks });
+  await interaction.editReply(localMusicSelectionPage(session));
+}
+
+async function handleLocalMusicSelection(interaction: ButtonInteraction | StringSelectMenuInteraction, manager: LavalinkManager | null) {
+  const [, id, operation] = interaction.customId.split(":");
+  const session = getLocalMusicSelection(id, interaction.user.id, interaction.guildId);
+  if (!session) {
+    await interaction.reply({ content: "この一覧は期限切れ、または別の方のものです。`/music local` で開き直してください。", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (interaction.isButton()) {
+    if (operation !== "prev" && operation !== "next") return;
+    await interaction.update(localMusicSelectionPage(session, operation === "prev" ? -1 : 1));
+    return;
+  }
+  if (operation !== "select") return;
+  const voiceChannelId = memberVoiceChannelId(interaction);
+  const existing = manager?.getPlayer(session.guildId);
+  if (!manager || !voiceChannelId || voiceChannelId !== session.voiceChannelId || existing?.voiceChannelId && existing.voiceChannelId !== voiceChannelId) {
+    await interaction.reply({ content: "音楽サーバーの接続と、Bot・選択時と同じVCへの参加を確認してください。", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const selected = consumeLocalMusicSelection(session, interaction.values[0]);
+  if (!selected) {
+    await interaction.reply({ content: "現在のページから音源を選び直してください。", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  await interaction.deferUpdate();
+  const player = existing ?? manager.createPlayer({ guildId: session.guildId, voiceChannelId, textChannelId: interaction.channelId, selfDeaf: true, volume: DEFAULT_MUSIC_VOLUME });
+  try {
+    const track = await loadLocalAudioTrack(player, selected.id, interaction.user);
+    if (!track) throw new Error("音源が削除されたか、読み込めませんでした。");
+    if (!player.connected) await player.connect();
+    const wasPlaying = player.playing || Boolean(player.queue.current);
+    playbackIssues.delete(session.guildId);
+    player.queue.add(track);
+    if (!wasPlaying) await player.play();
+    await persistPlayer(player);
+    await interaction.editReply({ content: "選んだ曲を再生・キュー追加しました。操作パネルはチャンネル全体に表示します。", embeds: [], components: [] });
+    const message = await sendPublicMusicPanel(interaction, buildMusicPanel(session.guildId, player));
+    rememberPanel(session.guildId, message, manager);
+  } catch (error) {
+    await interaction.editReply({ content: `音源を再生できませんでした。${conciseIssueDetail(error)} \n\`/music local\` で選び直してください。`, embeds: [], components: [] });
+  }
 }
 
 export async function handleMusicSelect(interaction: StringSelectMenuInteraction, manager: LavalinkManager | null) {
+  if (interaction.customId.startsWith("music-local:")) { await handleLocalMusicSelection(interaction, manager); return; }
   const [, sessionId] = interaction.customId.split(":");
   const session = sessionId ? searchSessions.get(sessionId) : null;
   if (!manager) {
@@ -1340,17 +1406,21 @@ export async function handleMusicSelect(interaction: StringSelectMenuInteraction
   if (!wasPlaying) await player.play();
   searchSessions.delete(sessionId);
   await persistPlayer(player);
-  const message = await interaction.editReply(buildMusicPanel(session.guildId, player));
+  await interaction.editReply({ content: "選んだ曲を再生・キュー追加しました。", embeds: [], components: [] });
+  const message = await sendPublicMusicPanel(interaction, buildMusicPanel(session.guildId, player));
   rememberPanel(session.guildId, message, manager);
 }
 
 export async function handleMusicButton(interaction: ButtonInteraction, manager: LavalinkManager | null) {
+  if (interaction.customId.startsWith("music-local:")) { await handleLocalMusicSelection(interaction, manager); return; }
   const [, guildId, action] = interaction.customId.split(":");
   if (!guildId || !action || interaction.guildId !== guildId) return;
   if (!manager) {
     await interaction.reply({ content: "Lavalinkノードが未設定です。", flags: MessageFlags.Ephemeral });
     return;
   }
+
+  if (action === "library") { await openLocalMusicLibrary(interaction); return; }
 
   const player = manager.getPlayer(guildId);
   if (!player) {
@@ -1360,6 +1430,12 @@ export async function handleMusicButton(interaction: ButtonInteraction, manager:
   }
   if (!sharesPlayerChannel(interaction, player)) {
     await interaction.reply({ content: "Botと同じボイスチャンネルに参加して操作してください。", flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (action === "queue") {
+    const lines = [player.queue.current ? `再生中: ${player.queue.current.info.title}` : "再生中の曲はありません。", ...player.queue.tracks.slice(0, 20).map((track, index) => `${index + 1}. ${track.info.title}`)];
+    await interaction.reply({ content: lines.join("\n").slice(0, 1900), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     return;
   }
 
@@ -1412,6 +1488,13 @@ export async function handleMusicCommand(
     return;
   }
   const subcommand = interaction.options.getSubcommand();
+  if (subcommand === "local") { await openLocalMusicLibrary(interaction, interaction.options.getString("query") ?? ""); return; }
+  if (subcommand === "panel") {
+    await interaction.deferReply();
+    const message = await interaction.editReply(buildMusicPanel(interaction.guildId, manager?.getPlayer(interaction.guildId) ?? null));
+    rememberPanel(interaction.guildId, message, manager);
+    return;
+  }
 
   if (subcommand === "autoplay") {
     const enabled = interaction.options.getBoolean("enabled", true);

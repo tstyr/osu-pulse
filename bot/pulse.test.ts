@@ -20,7 +20,7 @@ describe("pulse catalog", () => {
   });
   it("retains every legacy leaf and selected enhancement exactly once", () => {
     const leaves = flattenPulseCommands(legacyCommands);
-    expect(leaves.length).toBe(79);
+    expect(leaves.length).toBe(64);
     expect(new Set(pulseActions.map((item) => item.id)).size).toBe(pulseActions.length);
     for (const leaf of leaves) expect(pulseActions).toContainEqual(leaf);
     expect(pulseActions.filter((item) => item.extra)).toHaveLength(9);
@@ -166,15 +166,15 @@ describe("interactive menu flow", () => {
     expect(adapted.replied).toBe(true);
     expect(native.commandName).toBe("pulse");
   });
-  it("preserves public music/render panels for long-running message updates", async () => {
+  it("keeps the music selector private, with public panels published separately", async () => {
     const native = fake("button");
     const action = pulseActions.find((item) => item.id === "music/play")!;
     const adapted = pulseCommandInteraction(native as never, action, {});
     await adapted.reply("playback");
-    expect(native.reply.mock.calls[0][0]).toMatchObject({ content: "playback", flags: 0 });
+    expect(native.reply.mock.calls[0][0]).toMatchObject({ content: "playback", flags: MessageFlags.Ephemeral });
   });
   it("makes normal results public even if an old handler requests ephemeral", async () => {
-    for (const actionId of ["ping", "osu/profile", "goal/status", "extra/stability", "music/play", "render"]) {
+    for (const actionId of ["ping", "osu/profile", "goal/status", "extra/stability", "music/panel", "render"]) {
       const action = pulseActions.find((item) => item.id === actionId)!;
       expect(pulseResultIsPrivate(action)).toBe(false);
       const native = fake("button");
@@ -186,7 +186,7 @@ describe("interactive menu flow", () => {
     }
   });
   it("keeps authentication, operator data, private exports and reminders private", async () => {
-    for (const actionId of ["osu/link", "extra/storage", "extra/workers", "overlay/setup", "export", "remind/list"]) {
+    for (const actionId of ["osu/link", "extra/storage", "extra/workers", "overlay/setup", "export", "remind/list", "music/play", "music/local", "music/upload"]) {
       const action = pulseActions.find((item) => item.id === actionId)!;
       expect(pulseResultIsPrivate(action)).toBe(true);
       const native = fake("button");
