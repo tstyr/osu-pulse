@@ -55,7 +55,7 @@ async function main() {
       attempted.push(target);
       await rest.put(target.route, { body: target.body });
     }
-    console.log(`Registered /pulse and message render shortcut. Backup saved under work/command-registration. ${unify ? "Legacy guild overrides removed." : ""}`);
+    console.log(`Registered /pulse, /music and message render shortcut. Backup saved under work/command-registration. ${unify ? "Legacy guild overrides removed." : ""}`);
   } catch {
     let failed = false;
     for (const target of attempted.reverse()) {

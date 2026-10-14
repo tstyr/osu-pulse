@@ -13,8 +13,9 @@ vi.mock("./render", () => ({ getRenderableRecentPlays: mocks.recent }));
 import { handlePulseInteraction } from "./pulse-panel";
 
 describe("pulse catalog", () => {
-  it("registers one slash command while preserving the message render shortcut", () => {
-    expect(commands.filter((item) => "description" in item).map((item) => item.name)).toEqual(["pulse"]);
+  it("keeps Pulse and exposes direct music commands while preserving the message render shortcut", () => {
+    expect(commands.filter((item) => "description" in item).map((item) => item.name)).toEqual(["pulse", "music"]);
+    expect(commands.find((item) => item.name === "music")).toEqual(legacyCommands.find((item) => item.name === "music"));
     expect(commands.some((item) => item.type === ApplicationCommandType.Message)).toBe(true);
   });
   it("retains every legacy leaf and selected enhancement exactly once", () => {

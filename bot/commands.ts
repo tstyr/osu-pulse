@@ -390,5 +390,6 @@ export const legacyCommands = [
 
 export const commands = [
   new SlashCommandBuilder().setName("pulse").setDescription("osu! Pulse の全機能・管理メニューを開く").toJSON(),
+  ...legacyCommands.filter((command) => command.name === "music"),
   ...legacyCommands.filter((command) => command.type === ApplicationCommandType.Message),
 ];

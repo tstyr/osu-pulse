@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:http";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 
 import { localAudioFile } from "./local-audio";
+import { resolveYtDlpBinary, youtubeRuntimeArgs } from "./ytdlp-runtime";
 
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 const SEARCH_TIMEOUT_MS = 30_000;
@@ -15,7 +16,6 @@ const STREAM_CACHE_MS = 4 * 60 * 60_000;
 const AUDIO_FILE_CACHE_TTL_MS = 24 * 60 * 60_000;
 const AUDIO_FILE_CACHE_MAX_BYTES = 512 * 1_024 * 1_024;
 const PREFERRED_AUDIO_BITRATE_KBPS = Math.max(32, Math.min(320, Number.parseInt(process.env.MUSIC_PREFERRED_BITRATE_KBPS ?? "256", 10) || 256));
-const YOUTUBE_PLAYER_CLIENT = process.env.YT_DLP_YOUTUBE_CLIENT?.trim() || "web_embedded";
 const SEARCH_TEMPLATE = "{\"id\":%(id)j,\"title\":%(title)j,\"author\":%(uploader)j,\"duration\":%(duration)j,\"webpageUrl\":%(webpage_url)j,\"thumbnail\":%(thumbnail)j}";
 const RESOLVE_TEMPLATE = "{\"id\":%(id)j,\"title\":%(title)j,\"author\":%(uploader)j,\"duration\":%(duration)j,\"webpageUrl\":%(webpage_url)j,\"thumbnail\":%(thumbnail)j,\"streamUrl\":%(url)j,\"abr\":%(abr)j,\"acodec\":%(acodec)j,\"asr\":%(asr)j,\"channels\":%(audio_channels)j,\"filesize\":%(filesize_approx)j,\"ext\":%(ext)j}";
 
@@ -24,7 +24,7 @@ function preferredAudioFormat() {
 }
 
 function youtubeClientArgs() {
-  return ["--extractor-args", `youtube:player_client=${YOUTUBE_PLAYER_CLIENT}`];
+  return youtubeRuntimeArgs();
 }
 
 export type YtDlpCandidate = {
@@ -55,14 +55,12 @@ const audioFileLoads = new Map<string, Promise<CachedAudioFile>>();
 let proxyServer: Server | null = null;
 let proxyReady: Promise<string> | null = null;
 let availability: Promise<boolean> | null = null;
+let availabilityCheckedAt = 0;
 
-function ytDlpBinary() {
-  return process.env.YT_DLP_PATH?.trim() || "yt-dlp";
-}
-
-function runYtDlp(args: string[], timeout: number) {
+async function runYtDlp(args: string[], timeout: number) {
+  const binary = await resolveYtDlpBinary();
   return new Promise<string>((resolve, reject) => {
-    execFile(ytDlpBinary(), args, {
+    execFile(binary, args, {
       encoding: "utf8",
       windowsHide: true,
       timeout,
@@ -116,7 +114,11 @@ export function isYoutubeUrl(value: string) {
 }
 
 export function isYtDlpAvailable() {
-  availability ??= runYtDlp(["--version"], 10_000).then(() => true).catch(() => false);
+  // Recheck so installing/fixing yt-dlp doesn't require restarting the worker.
+  if (!availability || Date.now() - availabilityCheckedAt > 30_000) {
+    availabilityCheckedAt = Date.now();
+    availability = runYtDlp(["--version"], 10_000).then(() => true).catch(() => false);
+  }
   return availability;
 }
 
