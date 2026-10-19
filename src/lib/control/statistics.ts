@@ -1,11 +1,12 @@
 import "server-only";
 import { cachedAsync } from "@/lib/async-cache";
 
-import { asc, avg, count, desc, max, min } from "drizzle-orm";
+import { and, asc, avg, count, eq, gt, max, min } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { accountGuilds, accounts, dailySnapshots, profileSnapshots, scoreEvents, topPlaySnapshots } from "@/db/schema";
 import { OSU_MODES, type OsuMode } from "@/lib/osu/modes";
+import { readStatisticsPages } from "./statistics-pages";
 
 export type StatisticsSnapshot = {
   date: string;
@@ -85,6 +86,7 @@ export type StatisticsPlayer = {
 };
 
 export type PlayerStatisticsDataset = {
+  mode: OsuMode;
   generatedAt: string;
   players: StatisticsPlayer[];
 };
@@ -112,7 +114,7 @@ function emptyModeData(): StatisticsModeData {
   };
 }
 
-async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> {
+async function buildPlayerStatisticsDataset(mode: OsuMode): Promise<PlayerStatisticsDataset> {
   const db = getDb();
   const [accountRows, guildRows, snapshotRows, profileSnapshotCountRows, scoreSummaryRows, rankRows, recentScoreRows, topPlayRows] = await Promise.all([
     db.select({
@@ -138,12 +140,12 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
       totalScore: dailySnapshots.totalScore,
       rankedScore: dailySnapshots.rankedScore,
       level: dailySnapshots.level,
-    }).from(dailySnapshots).orderBy(asc(dailySnapshots.snapshotDate)),
+    }).from(dailySnapshots).where(eq(dailySnapshots.mode, mode)).orderBy(asc(dailySnapshots.snapshotDate)),
     db.select({
       accountId: profileSnapshots.accountId,
       mode: profileSnapshots.mode,
       value: count(),
-    }).from(profileSnapshots).groupBy(profileSnapshots.accountId, profileSnapshots.mode),
+    }).from(profileSnapshots).where(eq(profileSnapshots.mode, mode)).groupBy(profileSnapshots.accountId, profileSnapshots.mode),
     db.select({
       accountId: scoreEvents.accountId,
       mode: scoreEvents.mode,
@@ -152,14 +154,14 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
       averageAccuracy: avg(scoreEvents.accuracy),
       firstScoreAt: min(scoreEvents.endedAt),
       lastScoreAt: max(scoreEvents.endedAt),
-    }).from(scoreEvents).groupBy(scoreEvents.accountId, scoreEvents.mode),
+    }).from(scoreEvents).where(eq(scoreEvents.mode, mode)).groupBy(scoreEvents.accountId, scoreEvents.mode),
     db.select({
       accountId: scoreEvents.accountId,
       mode: scoreEvents.mode,
       rank: scoreEvents.rank,
       value: count(),
-    }).from(scoreEvents).groupBy(scoreEvents.accountId, scoreEvents.mode, scoreEvents.rank),
-    db.select({
+    }).from(scoreEvents).where(eq(scoreEvents.mode, mode)).groupBy(scoreEvents.accountId, scoreEvents.mode, scoreEvents.rank),
+    readStatisticsPages(async (after, limit) => db.select({
       id: scoreEvents.id,
       osuScoreId: scoreEvents.osuScoreId,
       accountId: scoreEvents.accountId,
@@ -186,7 +188,8 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
       mods: scoreEvents.mods,
       passed: scoreEvents.passed,
       endedAt: scoreEvents.endedAt,
-    }).from(scoreEvents).orderBy(desc(scoreEvents.endedAt)),
+    }).from(scoreEvents).where(and(eq(scoreEvents.mode, mode), after ? gt(scoreEvents.id, after) : undefined))
+      .orderBy(asc(scoreEvents.id)).limit(limit)),
     db.select({
       accountId: topPlaySnapshots.accountId,
       mode: topPlaySnapshots.mode,
@@ -194,7 +197,7 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
       topLimit: topPlaySnapshots.topLimit,
       topPpSum: topPlaySnapshots.topPpSum,
       scoreIds: topPlaySnapshots.scoreIds,
-    }).from(topPlaySnapshots).orderBy(asc(topPlaySnapshots.capturedAt)),
+    }).from(topPlaySnapshots).where(eq(topPlaySnapshots.mode, mode)).orderBy(asc(topPlaySnapshots.capturedAt)),
   ]);
 
   const players = new Map<string, StatisticsPlayer>();
@@ -253,7 +256,7 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
     player.modes[row.mode].summary.rankCounts[row.rank] = row.value;
   }
 
-  for (const row of recentScoreRows) {
+  for (const row of recentScoreRows.sort((a, b) => b.endedAt.getTime() - a.endedAt.getTime() || b.id.localeCompare(a.id))) {
     const player = players.get(row.accountId);
     if (!player) continue;
     player.modes[row.mode].scores.push({
@@ -309,7 +312,8 @@ async function buildPlayerStatisticsDataset(): Promise<PlayerStatisticsDataset> 
     player.modes[row.mode].summary.snapshotCount = row.value;
   }
 
-  return { generatedAt: new Date().toISOString(), players: [...players.values()] };
+  return { mode, generatedAt: new Date().toISOString(), players: [...players.values()] };
 }
 
-export const getPlayerStatisticsDataset = cachedAsync(buildPlayerStatisticsDataset, 15_000);
+const modeDatasets = Object.fromEntries(OSU_MODES.map((mode) => [mode, cachedAsync(() => buildPlayerStatisticsDataset(mode), 60_000)])) as Record<OsuMode, () => Promise<PlayerStatisticsDataset>>;
+export const getPlayerStatisticsDataset = (mode: OsuMode = "osu") => modeDatasets[mode]();

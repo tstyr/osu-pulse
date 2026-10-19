@@ -57,7 +57,7 @@ import type {
   StatisticsSnapshot,
 } from "@/lib/control/statistics";
 import { formatAccuracy, formatCompactNumber, formatNumber, formatRank } from "@/lib/format";
-import { MODE_ACCENTS, MODE_LABELS, OSU_MODES, type OsuMode } from "@/lib/osu/modes";
+import { MODE_ACCENTS, MODE_LABELS, type OsuMode } from "@/lib/osu/modes";
 import { calculatePulseHistory } from "@/lib/osu/pulse-index";
 import { calculateSkillProfile, skillLabels } from "@/lib/osu/skill-profile";
 
@@ -1410,8 +1410,7 @@ function EveryoneView({ players, mode, metric }: { players: StatisticsPlayer[]; 
   );
 }
 
-export function PlayerStatistics({ dataset }: { dataset: PlayerStatisticsDataset }) {
-  const [mode, setMode] = useState<OsuMode>("osu");
+export function PlayerStatistics({ dataset, mode = "osu" }: { dataset: PlayerStatisticsDataset; mode?: OsuMode }) {
   const [view, setView] = useState<View>("player");
   const [metric, setMetric] = useState<Metric>("pp");
   const [primaryId, setPrimaryId] = useState(dataset.players[0]?.id ?? "");
@@ -1431,9 +1430,7 @@ export function PlayerStatistics({ dataset }: { dataset: PlayerStatisticsDataset
 
       <section className="cp-panel mt-6 p-4">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-          <div className="flex flex-wrap gap-1 rounded-lg bg-[#f1f3f6] p-1">
-            {OSU_MODES.map((item) => <button key={item} type="button" onClick={() => setMode(item)} className={`rounded-md px-3 py-2 text-xs font-semibold transition ${mode === item ? "bg-white text-[#202732] shadow-sm" : "text-[#667184] hover:text-[#242b35]"}`}><span className="mr-1.5 inline-block size-1.5 rounded-full" style={{background:MODE_ACCENTS[item]}} />{MODE_LABELS[item]}</button>)}
-          </div>
+          <p className="text-sm font-semibold">{MODE_LABELS[mode]}</p>
           <div className="flex flex-wrap gap-2">
             {([{key:"player",label:"個人",icon:Trophy},{key:"versus",label:"1v1",icon:GitCompareArrows},{key:"everyone",label:"全員比較",icon:UsersRound}] as const).map((item)=>{const Icon=item.icon;return <button key={item.key} type="button" onClick={()=>setView(item.key)} className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-medium transition ${view===item.key?"border-[#9abbe6] bg-[#eef4fc] text-[#0051c3]":"border-[#d9dee7] bg-white text-[#596477] hover:bg-[#f7f8fa]"}`}><Icon className="size-3.5"/>{item.label}</button>;})}
           </div>
