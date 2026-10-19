@@ -34,6 +34,30 @@ The existing admin login and secure cookies must remain enabled.
    `https://161.33.169.72`. The existing Web/Bot URL resolver reads it dynamically;
    no Bot restart or secret/config rewrite is necessary. Keep the PC's private
    loopback admin URL unchanged. Preserve old URL in the private backup.
+   `ip-web-publish.mjs`, run as the app user, performs the health-gated atomic
+   file update. Stop the old tunnel first: its exit handler removes that file.
+
+## Activation record — 2026-10-19
+
+- The owner approved the two Web ingress rules and Let's Encrypt agreement.
+- OCI stateful ingress now includes TCP 80 and 443 from `0.0.0.0/0`; the
+  original owner-IP-only SSH and ICMP/egress rules are unchanged.
+- Certbot 5.8.0 was installed from the verified Certbot Project snap. Its
+  renewal timer is enabled. Staging issuance succeeded before production.
+- Trusted production issuance and the renewal dry-run (including the Nginx
+  deployment hook) succeeded. The certificate chain and IP SAN were checked
+  against the OS CA store. Nginx accepts TLS 1.2/1.3 only. The staging renewal
+  config was moved into the private migration backup, so the production timer
+  does not keep renewing a disposable test certificate.
+- External checks without certificate bypass: HTTPS login 200, health API
+  reports connected DB, HTTP redirects with 308, unauthenticated statistics
+  returns 401. The browser logged in normally and rendered the real 43-player
+  osu! comparison graph over HTTPS. No session/authentication bypass was used.
+- The old Quick Tunnel was stopped/disabled only after public UI verification.
+  The private runtime URL file now contains `https://161.33.169.72`, mode 0600,
+  owned by the app user. Web/Gateway were not restarted, and the DB/renderer/
+  Lavalink/RPC listeners remain loopback-only. Existing PC private URLs remain
+  unchanged. Old tunnel URL and network/config backups are retained privately.
 
 An ephemeral OCI IP is not guaranteed to survive VM deletion/recreation or
 reassignment. A changed IP requires firewall/config/certificate updates; this
