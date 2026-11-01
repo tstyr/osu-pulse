@@ -48,7 +48,7 @@ describe("LRCLIB lookup", () => {
     expect(await lookup(track)).toEqual(first);
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, options] = fetcher.mock.calls[0];
-    expect(String(url)).toBe("https://lrclib.net/api/search?track_name=Test+Song");
+    expect(String(url)).toBe("https://lrclib.net/api/search?track_name=Test+Song&artist_name=Test+Artist");
     expect(options).toMatchObject({ redirect: "error", headers: { "User-Agent": expect.stringContaining("osu-pulse") } });
   });
   it("does not invent timing for plain lyrics or request live audio", async () => {

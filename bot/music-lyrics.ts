@@ -103,7 +103,9 @@ export function createLyricsLookup(fetcher: typeof fetch = fetch, now = Date.now
     try {
       const url = new URL("https://lrclib.net/api/search");
       // Only song metadata; never guild/user IDs, URLs, local paths or audio.
-      url.searchParams.set("track_name", lyricsMetadata(track).title);
+      const metadata = lyricsMetadata(track);
+      url.searchParams.set("track_name", metadata.title);
+      if (metadata.artist) url.searchParams.set("artist_name", metadata.artist);
       const response = await fetcher(url, {
         headers: { "User-Agent": "osu-pulse/0.2.0 (https://github.com/tstyr/osu-pulse)", Accept: "application/json" },
         signal: controller.signal, redirect: "error",
