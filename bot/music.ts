@@ -69,6 +69,9 @@ import { musicDisplayUrl } from "./music-display";
 import { nonOverlappingTask } from "./non-overlapping-task";
 import { consumeLocalMusicSelection, createLocalMusicSelection, getLocalMusicSelection, localMusicSelectionPage } from "./music-library";
 import { sendPublicMusicPanel } from "./music-public-panel";
+import { lookupMusicLyrics } from "./music-lyrics";
+import { MusicLyricsSession } from "./music-lyrics-session";
+import { createPanelWriter } from "./music-panel-writer";
 
 const PANEL_UPDATE_INTERVAL_MS = 15_000;
 const MUSIC_BUTTON_PREFIX = "music-panel";
@@ -82,6 +85,9 @@ const DEFAULT_MUSIC_VOLUME = Math.max(0, Math.min(150, Number.parseInt(process.e
 type MusicPanel = {
   message: Message;
   timer: ReturnType<typeof setInterval>;
+  lyrics: MusicLyricsSession;
+  lyricsSignature: string;
+  lastLyricsEditAt: number;
 };
 
 type MusicPlaybackIssue = {
@@ -113,6 +119,7 @@ type MusicSearchSession = {
 };
 
 const panels = new Map<string, MusicPanel>();
+const writePanel = createPanelWriter();
 const playbackIssues = new Map<string, MusicPlaybackIssue>();
 const searchSessions = new Map<string, MusicSearchSession>();
 const activeHistoryStarts = new Map<string, Promise<string | null>>();
@@ -882,6 +889,7 @@ export function createLavalinkManager(client: Client) {
     console.error(`[lavalink] ${node.id}: ${message}`);
   });
   manager.on("trackStart", (player, track) => {
+    panels.get(player.guildId)?.lyrics.resetTrack();
     playbackIssues.delete(player.guildId);
     console.log(`[music] guild=${player.guildId} started: ${track?.info.title ?? "Unknown track"}`);
     const saved = persistedTrack(track);
@@ -993,6 +1001,8 @@ export function createLavalinkManager(client: Client) {
     void syncPlaybackState(player).catch(() => undefined);
   });
   manager.on("playerDestroy", (player, reason) => {
+    panels.get(player.guildId)?.lyrics.dispose();
+    void updatePanel(player.guildId, manager).catch(() => undefined);
     void Promise.all([
       finishMusicPlaybackHistory(player.guildId, String(reason ?? "playerDestroy")),
       syncPlaybackState(player, { status: "disconnected", clearTrack: true }),
@@ -1178,6 +1188,9 @@ function buildMusicPanel(guildId: string, player: Player | null) {
       .setTimestamp();
   }
 
+  const lyrics = panels.get(guildId)?.lyrics.view(current?.info ?? null, position, player?.paused ?? false, player?.connected ?? false);
+  if (lyrics) embed.addFields(lyrics);
+
   const controls = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(buttonId(guildId, "toggle"))
@@ -1220,6 +1233,10 @@ function buildMusicPanel(guildId: string, player: Player | null) {
       .setDisabled(!player),
     new ButtonBuilder().setCustomId(buttonId(guildId, "library")).setLabel("ローカル音源を選ぶ").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(buttonId(guildId, "queue")).setLabel("再生待ち一覧").setStyle(ButtonStyle.Secondary).setDisabled(!player),
+    new ButtonBuilder().setCustomId(buttonId(guildId, "lyrics"))
+      .setLabel(`歌詞: ${panels.get(guildId)?.lyrics.enabled ? "ON" : "OFF"}`)
+      .setStyle(panels.get(guildId)?.lyrics.enabled ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setDisabled(!current),
   );
 
   return { embeds: [embed], components: [controls, repeatControl] };
@@ -1233,37 +1250,60 @@ function isUnknownMessageError(error: unknown) {
 async function updatePanel(guildId: string, manager: LavalinkManager | null, message?: Message) {
   const target = message ?? panels.get(guildId)?.message;
   if (!target) return false;
-  const player = manager?.getPlayer(guildId) ?? null;
-  try {
-    await target.edit(buildMusicPanel(guildId, player));
-  } catch (error) {
-    if (!isUnknownMessageError(error)) throw error;
-    console.warn(`[music] discarded deleted control panel guild=${guildId} message=${target.id}`);
-    forgetPanel(guildId, target.id);
-    return false;
-  }
-  if (!player) forgetPanel(guildId, target.id);
-  return true;
+  return writePanel(target.id, async () => {
+    const player = manager?.getPlayer(guildId) ?? null;
+    const lyrics = panels.get(guildId)?.lyrics.view(player?.queue.current?.info ?? null, player?.position ?? 0, player?.paused ?? false, player?.connected ?? false);
+    try {
+      await target.edit({ ...buildMusicPanel(guildId, player), allowedMentions: { parse: [] } });
+    } catch (error) {
+      if (!isUnknownMessageError(error)) throw error;
+      console.warn(`[music] discarded deleted control panel guild=${guildId} message=${target.id}`);
+      forgetPanel(guildId, target.id);
+      return false;
+    }
+    const panel = panels.get(guildId);
+    if (panel?.message.id === target.id) {
+      panel.lyricsSignature = JSON.stringify(lyrics);
+      panel.lastLyricsEditAt = Date.now();
+    }
+    if (!player) forgetPanel(guildId, target.id);
+    return true;
+  });
 }
 
 function forgetPanel(guildId: string, expectedMessageId?: string) {
   const panel = panels.get(guildId);
   if (expectedMessageId && panel?.message.id !== expectedMessageId) return;
   if (panel) clearInterval(panel.timer);
+  panel?.lyrics.dispose();
   panels.delete(guildId);
 }
 
 function rememberPanel(guildId: string, message: Message, manager: LavalinkManager | null) {
   const previous = panels.get(guildId);
   if (previous) clearInterval(previous.timer);
-  const update = nonOverlappingTask(() => updatePanel(guildId, manager, message), (error) => {
+  const lyrics = previous?.lyrics ?? new MusicLyricsSession(lookupMusicLyrics);
+  let lastProgressEditAt = Date.now();
+  const update = nonOverlappingTask(async () => {
+    const panel = panels.get(guildId);
+    if (!panel || panel.message.id !== message.id) return;
+    const player = manager?.getPlayer(guildId) ?? null;
+    const signature = JSON.stringify(lyrics.view(player?.queue.current?.info ?? null, player?.position ?? 0, player?.paused ?? false, player?.connected ?? false));
+    const now = Date.now();
+    const lyricsChanged = lyrics.enabled && signature !== panel.lyricsSignature && now - panel.lastLyricsEditAt >= 3_000;
+    if (!lyricsChanged && now - lastProgressEditAt < PANEL_UPDATE_INTERVAL_MS) return;
+    // Also bounds retries on transient REST failures; never queue one edit per cue.
+    panel.lastLyricsEditAt = now;
+    lastProgressEditAt = now;
+    await updatePanel(guildId, manager, message);
+  }, (error) => {
       console.error(`[music] panel update failed in guild ${guildId}:`, error);
       // Keep refreshing after transient REST errors; deleted messages are
       // removed by updatePanel itself. A slow edit never overlaps the timer.
   });
-  const timer = setInterval(() => { void update(); }, PANEL_UPDATE_INTERVAL_MS);
+  const timer = setInterval(() => { void update(); }, 1_000);
   timer.unref();
-  panels.set(guildId, { message, timer });
+  panels.set(guildId, { message, timer, lyrics, lyricsSignature: "", lastLyricsEditAt: 0 });
 }
 
 function memberVoiceChannelId(interaction: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction) {
@@ -1454,10 +1494,13 @@ export async function handleMusicButton(interaction: ButtonInteraction, manager:
     await player.setVolume(Math.min(150, player.volume + 10));
   } else if (action === "repeat") {
     await player.setRepeatMode(nextRepeatMode(player.repeatMode));
+  } else if (action === "lyrics") {
+    if (!panels.has(guildId)) rememberPanel(guildId, interaction.message, manager);
+    panels.get(guildId)!.lyrics.toggle();
   }
 
   rememberPanel(guildId, interaction.message, manager);
-  if (action !== "stop") await persistPlayer(player);
+  if (action !== "stop" && action !== "lyrics") await persistPlayer(player);
   const updated = await updatePanel(guildId, manager, interaction.message);
   if (!updated && action !== "stop" && interaction.channel?.isSendable()) {
     const replacement = await interaction.channel.send(buildMusicPanel(guildId, player));
