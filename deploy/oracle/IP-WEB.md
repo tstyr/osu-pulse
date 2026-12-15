@@ -1,5 +1,36 @@
 # Domain-free Oracle Web access
 
+## Xubuntu cutover — 2026-12-15
+
+Bot, Next.js and PostgreSQL now run on `Vostro-270s` (`192.168.11.26`) under
+`/opt/osu-pulse`. The existing `https://161.33.169.72` endpoint terminates TLS
+at Oracle and forwards to Xubuntu over the persistent
+`osu-pulse-xubuntu-web-link.service`. Its Oracle listener is `127.0.0.1:13001`.
+Oracle Bot, Node Web and backup timer are disabled. Nginx and certificate
+renewal still serve the public endpoint. The Windows private URL
+`http://localhost:13000` now reaches the Xubuntu app over the PC companion.
+
+- Final restore on PostgreSQL 18 matched the Oracle PostgreSQL 17 snapshot:
+  56 accounts, 162,171 scores, 19,357 daily snapshots and 214,705 profile
+  snapshots. The Oracle snapshot and original DB were retained.
+- PostgreSQL listens on loopback port 5433. Windows still provides media via the
+  existing loopback-only 2333, 2335 and 8765 forwards, using a separate key and
+  pinned Xubuntu host key. The Xubuntu login key is separate from the service
+  keys. The Xubuntu backup timer completed its initial backup. USB was not
+  available to Windows during verification.
+- Production checks included normal HTTPS login, 401 with no session, and
+  authenticated osu! and mania statistics for 56 players. Discord and Lavalink
+  connected, a score notification was delivered, and the renderer and four
+  local audio tracks were reachable. No test render or playback was submitted.
+- The Web service memory limit was raised for Xubuntu after the previous VM
+  limit caused a timeout. The cold osu! statistics request completed in about
+  31 seconds after tuning.
+
+An Oracle rollback after Xubuntu has accepted writes requires reconciling or
+restoring a fresh Xubuntu backup into Oracle first. Starting the old services
+against their retained database would create divergent state. The Oracle Nginx
+upstream backup is in its private migration staging directory.
+
 The owner approved exposing **Web only** on 80/443 on 2026-10-19. This does not
 authorize public PostgreSQL, Next.js port 3000, Lavalink, renderer or PC RPC.
 The existing admin login and secure cookies must remain enabled.
