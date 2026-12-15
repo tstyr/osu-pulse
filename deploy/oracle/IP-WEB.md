@@ -1,5 +1,23 @@
 # Domain-free Oracle Web access
 
+## Public access moved to Xubuntu — 2026-12-15
+
+The current public entry point is managed by `osu-pulse-xubuntu-public.service`
+on `Vostro-270s`. It starts Cloudflare Quick Tunnel against a loopback reverse
+proxy at port 13002, which forwards to Next.js at port 3000. The proxy takes
+the client IP from Cloudflare and replaces the inbound forwarding headers.
+The service updates `/opt/osu-pulse/app/work/public-web-url.txt` after verifying
+HTTPS and DB connectivity. The Bot reads that file when generating new links.
+The hostname may change on tunnel restart. The current URL can be read with
+`cat /opt/osu-pulse/app/work/public-web-url.txt` over the existing LAN SSH
+connection. See the [Cloudflare Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations).
+
+The Oracle web reverse link was stopped and disabled after checking admin
+login, unauthenticated 401 and authenticated osu!/mania statistics for 56
+players through Cloudflare. The former Oracle upstream had no listener after
+the cutover. The new public health check and the Windows private media link
+still passed. The Oracle HTTPS steps below are historical.
+
 ## Xubuntu cutover — 2026-12-15
 
 Bot, Next.js and PostgreSQL now run on `Vostro-270s` (`192.168.11.26`) under

@@ -1,0 +1,22 @@
+[Unit]
+Description=osu! Pulse Xubuntu public HTTPS tunnel
+After=network-online.target osu-pulse-web.service
+Wants=network-online.target osu-pulse-web.service
+
+[Service]
+User=haka
+Group=haka
+WorkingDirectory=/opt/osu-pulse/app
+ExecStart=/opt/osu-pulse/runtime/current/bin/node /opt/osu-pulse/app/deploy/xubuntu/public-web.mjs
+Restart=always
+RestartSec=120
+TimeoutStopSec=12
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/osu-pulse/app/work
+
+[Install]
+WantedBy=multi-user.target
